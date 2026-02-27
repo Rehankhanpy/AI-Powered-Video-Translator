@@ -1,0 +1,6 @@
+streamlit>=1.35.0
+openai-whisper>=20231117
+argostranslate>=1.9.6
+yt-dlp>=2024.1.1
+pysubs2>=1.7.0
+# ffmpeg is installed via packages.txt (system dep)

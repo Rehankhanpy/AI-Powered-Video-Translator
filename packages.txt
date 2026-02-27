@@ -1,0 +1,7 @@
+ffmpeg
+libsndfile1
+fonts-noto
+fonts-noto-core
+fonts-noto-extra
+fonts-freefont-ttf
+fonts-liberation

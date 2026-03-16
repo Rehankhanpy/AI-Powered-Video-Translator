@@ -145,10 +145,23 @@ def srt_to_events(srt_text: str):
     return events
 
 
+@st.cache_resource
+def get_transcriber(model_size):
+    from Whisper import Transcriber
+    return Transcriber(model_size=model_size)
+
+
 def install_argos_pkg(from_code: str, to_code: str, status_ph) -> bool:
     try:
         import argostranslate.package
         import argostranslate.translate
+        
+        # Ensure a writable directory for Argos models on HF Spaces
+        argos_dir = os.path.join("/tmp", "argos_models")
+        os.makedirs(argos_dir, exist_ok=True)
+        os.environ["ARGOS_PACKAGES_DIR"] = argos_dir
+        os.environ["ARGOS_DEVICE_TYPE"] = "cpu" # HF Free tier is CPU only
+        
         installed_codes = {l.code for l in argostranslate.translate.get_installed_languages()}
         if from_code in installed_codes and to_code in installed_codes:
             return True
@@ -391,13 +404,16 @@ if run and active_tracks:
                 f.write(video_file.read())
         else:
             status.info("⬇️  Downloading video with yt-dlp…")
-            r = subprocess.run(
-                ["yt-dlp", "-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
-                 "-o", str(input_path), yt_url.strip()],
-                capture_output=True, text=True,
-            )
-            if r.returncode != 0:
-                st.error(f"❌ Download failed:\n```\n{r.stderr}\n```"); st.stop()
+            from video_downloader import VideoDownloader
+            downloader = VideoDownloader()
+            try:
+                success = downloader.download(yt_url.strip(), str(input_path))
+                if not success:
+                    st.error("❌ Download failed. YouTube might be blocking the connection or the URL is invalid.")
+                    st.stop()
+            except Exception as e:
+                st.error(f"❌ Download Error: {e}")
+                st.stop()
 
         # ── 2. Whisper → English SRT ──────────────────────────────────────────
         progress.progress(15, text="Step 2/5 – Whisper transcription & translation…")
@@ -406,27 +422,21 @@ if run and active_tracks:
         lang_map  = {"Arabic": "ar", "Persian (Farsi)": "fa", "Auto-detect": None}
         lang_flag = lang_map[source_lang]
 
-        wcmd = [
-            "whisper", str(input_path),
-            "--model", model_size,
-            "--task", "translate",
-            "--output_format", "srt",
-            "--output_dir", str(tmpdir),
-            "--beam_size", str(beam_size),
-            "--fp16", "False",
-        ]
-        if lang_flag:
-            wcmd += ["--language", lang_flag]
-
-        r = subprocess.run(wcmd, capture_output=True, text=True)
-        if r.returncode != 0:
-            st.error(f"❌ Whisper failed:\n```\n{r.stderr[-3000:]}\n```"); st.stop()
-
-        srt_files = list(tmpdir.glob("*.srt"))
-        if not srt_files:
-            st.error("❌ No SRT generated. Make sure the video has audio."); st.stop()
-
-        english_srt = srt_files[0].read_text(encoding="utf-8")
+        # Use cached transcriber for HF performance
+        transcriber = get_transcriber(model_size)
+        
+        try:
+            english_srt = transcriber.transcribe(
+                str(input_path),
+                task="translate",
+                beam_size=beam_size,
+                language=lang_flag
+            )
+            
+            if not english_srt:
+                st.error("❌ Whisper produced no output. Make sure the video has audible speech."); st.stop()
+        except Exception as e:
+            st.error(f"❌ Whisper failed: {e}"); st.stop()
 
         # ── 3. Translate to selected languages ────────────────────────────────
         progress.progress(40, text="Step 3/5 – Translating languages…")

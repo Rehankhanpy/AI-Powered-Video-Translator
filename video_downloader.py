@@ -24,6 +24,10 @@ class VideoDownloader:
             'outtmpl': output_path,
             'quiet': True,
             'no_warnings': True,
+            'nocheckcertificate': True,
+            'source_address': '0.0.0.0', # Force IPv4
+            'socket_timeout': 30,
+            'retries': 3,
         }
         
         try:

@@ -229,7 +229,7 @@ with st.sidebar:
     st.caption("Enable any combination. Each track is independent.")
 
     # ── English ──────────────────────────────────────────────────────────────
-    en_enabled = st.checkbox("🇬🇧 English", value=True)
+    en_enabled = st.checkbox("🇬🇧 English", value=False)
     en_cfg = None
     if en_enabled:
         with st.expander("🎨 Style — English", expanded=False):
@@ -238,7 +238,7 @@ with st.sidebar:
     st.markdown("---")
 
     # ── Hindi ─────────────────────────────────────────────────────────────────
-    hi_enabled = st.checkbox("🇮🇳 Hindi (हिन्दी)", value=True)
+    hi_enabled = st.checkbox("🇮🇳 Hindi (हिन्दी)", value=False)
     hi_cfg = None
     if hi_enabled:
         with st.expander("🎨 Style — Hindi", expanded=False):

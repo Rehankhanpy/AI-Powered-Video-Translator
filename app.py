@@ -266,6 +266,32 @@ with st.sidebar:
         with st.expander("🎨 Style — Urdu", expanded=False):
             ur_cfg = style_panel("ur", {"size": 24, "color": "#80FF90", "mv": 105, "pos_idx": 0})
 
+    st.markdown("---")
+    with st.expander("🛠️ Debug & Diagnostics", expanded=False):
+        if st.button("🔍 Run Network Diagnostics"):
+            import socket
+            import requests
+            st.write("**Testing YouTube Connectivity...**")
+            target = "www.youtube.com"
+            
+            # DNS
+            try:
+                ip = socket.gethostbyname(target)
+                st.success(f"✅ DNS: {target} → {ip}")
+            except Exception as e:
+                st.error(f"❌ DNS: Failed to resolve {target} ({e})")
+            
+            # HTTP
+            try:
+                r = requests.get(f"https://{target}", timeout=5)
+                st.success(f"✅ HTTP: Success ({r.status_code})")
+            except Exception as e:
+                st.error(f"❌ HTTP: Connection failed ({e})")
+                
+            # Environment
+            st.write(f"**CWD:** `{os.getcwd()}`")
+            st.write(f"**Writable /tmp:** `{os.access('/tmp', os.W_OK)}`")
+
 
 # ═════════════════════════════════════════════════════════════════════════════
 # MAIN CONTENT

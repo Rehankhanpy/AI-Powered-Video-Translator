@@ -269,29 +269,23 @@ with st.sidebar:
 
     st.markdown("---")
     with st.expander("🛠️ Debug & Diagnostics", expanded=False):
-        if st.button("🔍 Run Network Diagnostics"):
+        st.info("If YouTube downloads fail, it is likely due to platform restrictions. Please use the **Upload file** option.")
+        if st.button("🔍 Run Network Check"):
             import socket
             import requests
             st.write("**Testing YouTube Connectivity...**")
             target = "www.youtube.com"
-            
-            # DNS
             try:
                 ip = socket.gethostbyname(target)
-                st.success(f"✅ DNS: {target} → {ip}")
-            except Exception as e:
-                st.error(f"❌ DNS: Failed to resolve {target} ({e})")
+                st.success(f"✅ DNS: Resolved {target}")
+            except Exception:
+                st.error(f"❌ DNS Blocked: Hugging Face is preventing access to YouTube.")
             
-            # HTTP
             try:
                 r = requests.get(f"https://{target}", timeout=5)
-                st.success(f"✅ HTTP: Success ({r.status_code})")
-            except Exception as e:
-                st.error(f"❌ HTTP: Connection failed ({e})")
-                
-            # Environment
-            st.write(f"**CWD:** `{os.getcwd()}`")
-            st.write(f"**Writable /tmp:** `{os.access('/tmp', os.W_OK)}`")
+                st.success(f"✅ HTTP: Success")
+            except Exception:
+                st.error(f"❌ Network Restricted: External connections are limited.")
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -312,10 +306,11 @@ with left_col:
             type=["mp4", "mkv", "avi", "mov", "webm"],
             label_visibility="collapsed",
         )
-        st.markdown('<div class="tip-box">💡 MP4, MKV, AVI, MOV, WebM · max ~1 GB recommended</div>', unsafe_allow_html=True)
+        st.markdown('<div class="tip-box">💡 <b>Recommended Source:</b> MP4, MKV, AVI, MOV, WebM · max ~1 GB recommended</div>', unsafe_allow_html=True)
     else:
+        st.warning("⚠️ **Note:** Direct YouTube links may fail on Hugging Face Spaces due to network restrictions. **Uploading a file is the most reliable method.**")
         yt_url = st.text_input("Paste URL", placeholder="https://youtu.be/...")
-        st.markdown('<div class="tip-box">💡 YouTube, Vimeo and hundreds more via yt-dlp</div>', unsafe_allow_html=True)
+        st.markdown('<div class="tip-box">💡 Works best in local development environments.</div>', unsafe_allow_html=True)
 
     st.markdown("---")
     st.markdown('<div class="section-title">🌍 Source Language</div>', unsafe_allow_html=True)

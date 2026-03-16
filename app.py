@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import re
 import shutil
+import os
 from pathlib import Path
 
 # ── Page config ───────────────────────────────────────────────────────────────

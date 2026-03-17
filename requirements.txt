@@ -4,4 +4,5 @@ faster-whisper
 argostranslate
 yt-dlp
 pysubs2
+spaces
 # ffmpeg is installed via packages.txt (system dep)

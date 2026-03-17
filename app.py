@@ -268,24 +268,6 @@ with st.sidebar:
             ur_cfg = style_panel("ur", {"size": 24, "color": "#80FF90", "mv": 105, "pos_idx": 0})
 
     st.markdown("---")
-    with st.expander("🛠️ Debug & Diagnostics", expanded=False):
-        st.info("If YouTube downloads fail, it is likely due to platform restrictions. Please use the **Upload file** option.")
-        if st.button("🔍 Run Network Check"):
-            import socket
-            import requests
-            st.write("**Testing YouTube Connectivity...**")
-            target = "www.youtube.com"
-            try:
-                ip = socket.gethostbyname(target)
-                st.success(f"✅ DNS: Resolved {target}")
-            except Exception:
-                st.error(f"❌ DNS Blocked: Hugging Face is preventing access to YouTube.")
-            
-            try:
-                r = requests.get(f"https://{target}", timeout=5)
-                st.success(f"✅ HTTP: Success")
-            except Exception:
-                st.error(f"❌ Network Restricted: External connections are limited.")
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -296,21 +278,12 @@ left_col, right_col = st.columns([1, 1], gap="large")
 
 with left_col:
     st.markdown('<div class="section-title">📂 Input Video</div>', unsafe_allow_html=True)
-    input_source = st.radio("Source", ["Upload file", "YouTube / URL"], horizontal=True)
-    video_file = None
-    yt_url = ""
-
-    if input_source == "Upload file":
-        video_file = st.file_uploader(
-            "Drag & drop or browse",
-            type=["mp4", "mkv", "avi", "mov", "webm"],
-            label_visibility="collapsed",
-        )
-        st.markdown('<div class="tip-box">💡 <b>Recommended Source:</b> MP4, MKV, AVI, MOV, WebM · max ~1 GB recommended</div>', unsafe_allow_html=True)
-    else:
-        st.warning("⚠️ **Note:** Direct YouTube links may fail on Hugging Face Spaces due to network restrictions. **Uploading a file is the most reliable method.**")
-        yt_url = st.text_input("Paste URL", placeholder="https://youtu.be/...")
-        st.markdown('<div class="tip-box">💡 Works best in local development environments.</div>', unsafe_allow_html=True)
+    video_file = st.file_uploader(
+        "Drag & drop or browse",
+        type=["mp4", "mkv", "avi", "mov", "webm"],
+        label_visibility="collapsed",
+    )
+    st.markdown('<div class="tip-box">💡 <b>Required:</b> Upload an Arabic or Persian lecture (MP4, MKV, AVI, MOV, WebM)</div>', unsafe_allow_html=True)
 
     st.markdown("---")
     st.markdown('<div class="section-title">🌍 Source Language</div>', unsafe_allow_html=True)
@@ -384,8 +357,8 @@ with right_col:
     st.markdown("---")
     st.markdown('<div class="section-title">ℹ️ How It Works</div>', unsafe_allow_html=True)
     st.markdown("""
-    1. **Upload** your Arabic / Persian video (or paste a YouTube URL)  
-    2. **Whisper AI** transcribes the speech → English SRT  
+    1. **Upload** your Arabic / Persian video file
+    2. **Whisper AI** transcribes the speech → English SRT (Powered by ZeroGPU A100)
     3. **Argos Translate** converts to Hindi and/or Urdu (fully offline)  
     4. Each enabled track gets its **own colour, font, position & size**  
     5. All tracks are **burned into** the video simultaneously via FFmpeg  
@@ -406,10 +379,8 @@ if not active_tracks and run:
 # PROCESSING
 # ═════════════════════════════════════════════════════════════════════════════
 if run and active_tracks:
-    if input_source == "Upload file" and video_file is None:
+    if video_file is None:
         st.error("⚠️  Please upload a video file first."); st.stop()
-    if input_source == "YouTube / URL" and not yt_url.strip():
-        st.error("⚠️  Please enter a URL."); st.stop()
 
     with tempfile.TemporaryDirectory() as tmpdir:
         tmpdir      = Path(tmpdir)
@@ -420,22 +391,9 @@ if run and active_tracks:
         progress = st.progress(0, text="Step 1/5 – Preparing video…")
         status   = st.empty()
 
-        # ── 1. Get video ──────────────────────────────────────────────────────
-        if input_source == "Upload file":
-            with open(input_path, "wb") as f:
-                f.write(video_file.read())
-        else:
-            status.info("⬇️  Downloading video with yt-dlp…")
-            from video_downloader import VideoDownloader
-            downloader = VideoDownloader()
-            try:
-                success = downloader.download(yt_url.strip(), str(input_path))
-                if not success:
-                    st.error("❌ Download failed. YouTube might be blocking the connection or the URL is invalid.")
-                    st.stop()
-            except Exception as e:
-                st.error(f"❌ Download Error: {e}")
-                st.stop()
+        # ── 1. Save uploaded file ─────────────────────────────────────────────
+        with open(input_path, "wb") as f:
+            f.write(video_file.read())
 
         # ── 2. Whisper → English SRT ──────────────────────────────────────────
         progress.progress(15, text="Step 2/5 – Whisper transcription & translation…")

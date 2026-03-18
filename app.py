@@ -5,6 +5,7 @@ import re
 import shutil
 import os
 from pathlib import Path
+import uuid
 
 # ── Page config ───────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -12,6 +13,14 @@ st.set_page_config(
     page_icon="🎬",
     layout="wide",
 )
+
+# ── Session State Initialization ─────────────────────────────────────────────
+if "results" not in st.session_state:
+    st.session_state.results = None
+if "processing_done" not in st.session_state:
+    st.session_state.processing_done = False
+if "session_id" not in st.session_state:
+    st.session_state.session_id = str(uuid.uuid4())
 
 # ── CSS ───────────────────────────────────────────────────────────────────────
 st.markdown("""
@@ -378,153 +387,201 @@ if not active_tracks and run:
 # ═════════════════════════════════════════════════════════════════════════════
 # PROCESSING
 # ═════════════════════════════════════════════════════════════════════════════
+# ═════════════════════════════════════════════════════════════════════════════
+# PROCESSING
+# ═════════════════════════════════════════════════════════════════════════════
 if run and active_tracks:
     if video_file is None:
         st.error("⚠️  Please upload a video file first."); st.stop()
 
-    with tempfile.TemporaryDirectory() as tmpdir:
-        tmpdir      = Path(tmpdir)
-        input_path  = tmpdir / "input_video.mp4"
-        ass_path    = tmpdir / "subtitles.ass"
-        output_path = tmpdir / "output_with_subs.mp4"
+    # Create a persistent directory for this session's results
+    # We use a subfolder in /tmp that stays around during the session
+    results_dir = Path("/tmp/lecture_translator") / st.session_state.session_id
+    results_dir.mkdir(parents=True, exist_ok=True)
+    
+    input_path  = results_dir / "input_video.mp4"
+    ass_path    = results_dir / "subtitles.ass"
+    output_path = results_dir / "output_with_subs.mp4"
 
-        progress = st.progress(0, text="Step 1/5 – Preparing video…")
-        status   = st.empty()
+    progress = st.progress(0, text="Step 1/5 – Preparing video…")
+    status   = st.empty()
 
-        # ── 1. Save uploaded file ─────────────────────────────────────────────
-        with open(input_path, "wb") as f:
-            f.write(video_file.read())
+    # ── 1. Save uploaded file ─────────────────────────────────────────────
+    # Make sure we read from the start of the file
+    video_file.seek(0)
+    with open(input_path, "wb") as f:
+        f.write(video_file.read())
 
-        # ── 2. Whisper → English SRT ──────────────────────────────────────────
-        progress.progress(15, text="Step 2/5 – Whisper transcription & translation…")
-        status.info("🧠 Whisper is listening… (may take several minutes for long videos)")
+    # ── 2. Whisper → English SRT ──────────────────────────────────────────
+    progress.progress(15, text="Step 2/5 – Whisper transcription & translation…")
+    status.info("🧠 Whisper is listening… (may take several minutes for long videos)")
 
-        lang_map  = {"Arabic": "ar", "Persian (Farsi)": "fa", "Auto-detect": None}
-        lang_flag = lang_map[source_lang]
+    lang_map  = {"Arabic": "ar", "Persian (Farsi)": "fa", "Auto-detect": None}
+    lang_flag = lang_map[source_lang]
 
-        # Use cached transcriber for HF performance
-        transcriber = get_transcriber(model_size)
-        
-        try:
-            english_srt = transcriber.transcribe(
-                str(input_path),
-                task="translate",
-                beam_size=beam_size,
-                language=lang_flag
-            )
-            
-            if not english_srt:
-                st.error("❌ Whisper produced no output. Make sure the video has audible speech."); st.stop()
-        except Exception as e:
-            st.error(f"❌ Whisper failed: {e}"); st.stop()
-
-        # ── 3. Translate to selected languages ────────────────────────────────
-        progress.progress(40, text="Step 3/5 – Translating languages…")
-        hindi_srt = urdu_srt = None
-
-        if hi_enabled and hi_cfg:
-            status.info("🔄 Translating English → Hindi…")
-            if install_argos_pkg("en", "hi", status):
-                hindi_srt = argos_translate_srt(english_srt, "en", "hi")
-            else:
-                st.warning("⚠️  Hindi translation failed — Hindi track skipped.")
-
-        if ur_enabled and ur_cfg:
-            status.info("🔄 Translating English → Urdu…")
-            if install_argos_pkg("en", "ur", status):
-                urdu_srt = argos_translate_srt(english_srt, "en", "ur")
-            else:
-                st.warning("⚠️  Urdu translation failed — Urdu track skipped.")
-
-        # ── 4. Build multi-track ASS ──────────────────────────────────────────
-        progress.progress(65, text="Step 4/5 – Building styled subtitle file…")
-        status.info("📝 Composing subtitle tracks…")
-
-        styles_cfg   = {}
-        track_events = {}
-
-        if en_enabled and en_cfg:
-            styles_cfg["EnStyle"]   = en_cfg
-            track_events["EnStyle"] = srt_to_events(english_srt)
-
-        if hi_enabled and hi_cfg and hindi_srt:
-            styles_cfg["HiStyle"]   = hi_cfg
-            track_events["HiStyle"] = srt_to_events(hindi_srt)
-
-        if ur_enabled and ur_cfg and urdu_srt:
-            styles_cfg["UrStyle"]   = ur_cfg
-            track_events["UrStyle"] = srt_to_events(urdu_srt)
-
-        if not track_events:
-            st.error("❌ No subtitle tracks could be generated."); st.stop()
-
-        ass_path.write_text(build_ass(styles_cfg, track_events), encoding="utf-8")
-
-        # Save individual SRTs
-        en_srt_path = tmpdir / "english.srt"
-        en_srt_path.write_text(english_srt, encoding="utf-8")
-        if hindi_srt:
-            (tmpdir / "hindi.srt").write_text(hindi_srt, encoding="utf-8")
-        if urdu_srt:
-            (tmpdir / "urdu.srt").write_text(urdu_srt, encoding="utf-8")
-
-        # ── 5. FFmpeg burn ────────────────────────────────────────────────────
-        progress.progress(78, text="Step 5/5 – Burning subtitles into video…")
-        status.info("🔥 FFmpeg is baking all subtitle tracks into the video…")
-
-        ass_esc = str(ass_path).replace("\\", "/").replace(":", "\\:")
-        r = subprocess.run(
-            ["ffmpeg", "-y", "-i", str(input_path),
-             "-vf", f"ass={ass_esc}",
-             "-c:a", "copy", "-preset", "fast", str(output_path)],
-            capture_output=True, text=True,
+    # Use cached transcriber for HF performance
+    transcriber = get_transcriber(model_size)
+    
+    try:
+        english_srt = transcriber.transcribe(
+            str(input_path),
+            task="translate",
+            beam_size=beam_size,
+            language=lang_flag
         )
-        if r.returncode != 0:
-            st.error(f"❌ FFmpeg failed:\n```\n{r.stderr[-3000:]}\n```"); st.stop()
+        
+        if not english_srt:
+            st.error("❌ Whisper produced no output. Make sure the video has audible speech."); st.stop()
+    except Exception as e:
+        st.error(f"❌ Whisper failed: {e}"); st.stop()
 
-        progress.progress(100, text="✅ Done!")
-        status.empty()
+    # ── 3. Translate to selected languages ────────────────────────────────
+    progress.progress(40, text="Step 3/5 – Translating languages…")
+    hindi_srt = urdu_srt = None
 
-        # ── Results ───────────────────────────────────────────────────────────
-        tracks_done = list(track_events.keys())
-        st.success(f"🎉 Done! Burned {len(tracks_done)} subtitle track(s): {', '.join(tracks_done)}")
+    if hi_enabled and hi_cfg:
+        status.info("🔄 Translating English → Hindi…")
+        if install_argos_pkg("en", "hi", status):
+            hindi_srt = argos_translate_srt(english_srt, "en", "hi")
+        else:
+            st.warning("⚠️  Hindi translation failed — Hindi track skipped.")
 
-        dl_col, prev_col = st.columns([1, 1])
+    if ur_enabled and ur_cfg:
+        status.info("🔄 Translating English → Urdu…")
+        if install_argos_pkg("en", "ur", status):
+            urdu_srt = argos_translate_srt(english_srt, "en", "ur")
+        else:
+            st.warning("⚠️  Urdu translation failed — Urdu track skipped.")
 
-        with dl_col:
-            st.markdown("### 📥 Downloads")
-            with open(output_path, "rb") as f:
+    # ── 4. Build multi-track ASS ──────────────────────────────────────────
+    progress.progress(65, text="Step 4/5 – Building styled subtitle file…")
+    status.info("📝 Composing subtitle tracks…")
+
+    styles_cfg   = {}
+    track_events = {}
+
+    if en_enabled and en_cfg:
+        styles_cfg["EnStyle"]   = en_cfg
+        track_events["EnStyle"] = srt_to_events(english_srt)
+
+    if hi_enabled and hi_cfg and hindi_srt:
+        styles_cfg["HiStyle"]   = hi_cfg
+        track_events["HiStyle"] = srt_to_events(hindi_srt)
+
+    if ur_enabled and ur_cfg and urdu_srt:
+        styles_cfg["UrStyle"]   = ur_cfg
+        track_events["UrStyle"] = srt_to_events(urdu_srt)
+
+    if not track_events:
+        st.error("❌ No subtitle tracks could be generated."); st.stop()
+
+    ass_path.write_text(build_ass(styles_cfg, track_events), encoding="utf-8")
+
+    # Save individual SRTs
+    en_srt_path = results_dir / "english.srt"
+    en_srt_path.write_text(english_srt, encoding="utf-8")
+    
+    hi_srt_path = None
+    if hindi_srt:
+        hi_srt_path = results_dir / "hindi.srt"
+        hi_srt_path.write_text(hindi_srt, encoding="utf-8")
+        
+    ur_srt_path = None
+    if urdu_srt:
+        ur_srt_path = results_dir / "urdu.srt"
+        ur_srt_path.write_text(urdu_srt, encoding="utf-8")
+
+    # ── 5. FFmpeg burn ────────────────────────────────────────────────────
+    progress.progress(78, text="Step 5/5 – Burning subtitles into video…")
+    status.info("🔥 FFmpeg is baking all subtitle tracks into the video…")
+
+    ass_esc = str(ass_path).replace("\\", "/").replace(":", "\\:")
+    r = subprocess.run(
+        ["ffmpeg", "-y", "-i", str(input_path),
+         "-vf", f"ass={ass_esc}",
+         "-c:a", "copy", "-preset", "fast", str(output_path)],
+        capture_output=True, text=True,
+    )
+    if r.returncode != 0:
+        st.error(f"❌ FFmpeg failed:\n```\n{r.stderr[-3000:]}\n```"); st.stop()
+
+    progress.progress(100, text="✅ Done!")
+    status.empty()
+    
+    # Store results in session state
+    st.session_state.results = {
+        "output_video_path": str(output_path),
+        "ass_path": str(ass_path),
+        "en_srt_path": str(en_srt_path),
+        "hi_srt_path": str(hi_srt_path) if hi_srt_path else None,
+        "ur_srt_path": str(ur_srt_path) if ur_srt_path else None,
+        "tracks_done": list(track_events.keys())
+    }
+    st.session_state.processing_done = True
+    st.rerun()
+
+# ── Results Display ──────────────────────────────────────────────────────────
+if st.session_state.processing_done and st.session_state.results:
+    res = st.session_state.results
+    
+    st.markdown("---")
+    st.success(f"🎉 Done! Burned {len(res['tracks_done'])} subtitle track(s): {', '.join(res['tracks_done'])}")
+
+    dl_col, prev_col = st.columns([1, 1])
+
+    with dl_col:
+        st.markdown("### 📥 Downloads")
+        
+        # We need to check if the files still exist (though they should in /tmp)
+        if os.path.exists(res['output_video_path']):
+            with open(res['output_video_path'], "rb") as f:
                 st.download_button(
                     "⬇️  Video with All Subtitles (.mp4)",
                     data=f, file_name="translated_video.mp4",
                     mime="video/mp4", use_container_width=True,
                 )
-            st.download_button(
-                "📄 All Tracks — subtitle file (.ass)",
-                data=ass_path.read_bytes(), file_name="all_subtitles.ass",
-                mime="text/plain", use_container_width=True,
-            )
-            st.download_button(
-                "📄 English subtitles (.srt)",
-                data=en_srt_path.read_bytes(), file_name="english.srt",
-                mime="text/plain", use_container_width=True,
-            )
-            if hindi_srt:
+        
+        if os.path.exists(res['ass_path']):
+            with open(res['ass_path'], "rb") as f:
+                st.download_button(
+                    "📄 All Tracks — subtitle file (.ass)",
+                    data=f, file_name="all_subtitles.ass",
+                    mime="text/plain", use_container_width=True,
+                )
+        
+        if os.path.exists(res['en_srt_path']):
+            with open(res['en_srt_path'], "rb") as f:
+                st.download_button(
+                    "📄 English subtitles (.srt)",
+                    data=f, file_name="english.srt",
+                    mime="text/plain", use_container_width=True,
+                )
+        
+        if res['hi_srt_path'] and os.path.exists(res['hi_srt_path']):
+            with open(res['hi_srt_path'], "rb") as f:
                 st.download_button(
                     "📄 Hindi subtitles (.srt)",
-                    data=(tmpdir / "hindi.srt").read_bytes(), file_name="hindi.srt",
+                    data=f, file_name="hindi.srt",
                     mime="text/plain", use_container_width=True,
                 )
-            if urdu_srt:
+                
+        if res['ur_srt_path'] and os.path.exists(res['ur_srt_path']):
+            with open(res['ur_srt_path'], "rb") as f:
                 st.download_button(
                     "📄 Urdu subtitles (.srt)",
-                    data=(tmpdir / "urdu.srt").read_bytes(), file_name="urdu.srt",
+                    data=f, file_name="urdu.srt",
                     mime="text/plain", use_container_width=True,
                 )
+        
+        if st.button("🗑️ Clear Results & Start New", use_container_width=True):
+            st.session_state.processing_done = False
+            st.session_state.results = None
+            st.rerun()
 
-        with prev_col:
-            st.markdown("### 🎬 Preview")
-            st.video(str(output_path))
+    with prev_col:
+        st.markdown("### 🎬 Preview")
+        if os.path.exists(res['output_video_path']):
+            st.video(res['output_video_path'])
 
 # ── Footer ────────────────────────────────────────────────────────────────────
 st.markdown("---")

@@ -1,8 +1,8 @@
 streamlit
 openai-whisper
 faster-whisper
-argostranslate
 yt-dlp
 pysubs2
 spaces
+google-generativeai
 # ffmpeg is installed via packages.txt (system dep)

@@ -6,6 +6,7 @@ import shutil
 import os
 from pathlib import Path
 import uuid
+from translator import GeminiTranslator
 
 # ── Page config ───────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -161,51 +162,7 @@ def get_transcriber(model_size):
     return Transcriber(model_size=model_size)
 
 
-def install_argos_pkg(from_code: str, to_code: str, status_ph) -> bool:
-    try:
-        import argostranslate.package
-        import argostranslate.translate
-        
-        # Ensure a writable directory for Argos models on HF Spaces
-        argos_dir = os.path.join("/tmp", "argos_models")
-        os.makedirs(argos_dir, exist_ok=True)
-        os.environ["ARGOS_PACKAGES_DIR"] = argos_dir
-        os.environ["ARGOS_DEVICE_TYPE"] = "cpu" # HF Free tier is CPU only
-        
-        installed_codes = {l.code for l in argostranslate.translate.get_installed_languages()}
-        if from_code in installed_codes and to_code in installed_codes:
-            return True
-        status_ph.info(f"📦 Downloading translation package en→{to_code} (one-time, ~100 MB)…")
-        argostranslate.package.update_package_index()
-        available = argostranslate.package.get_available_packages()
-        pkg = next((p for p in available if p.from_code == from_code and p.to_code == to_code), None)
-        if not pkg:
-            status_ph.warning(f"⚠️  en→{to_code} package not available.")
-            return False
-        argostranslate.package.install_from_path(pkg.download())
-        return True
-    except Exception as e:
-        status_ph.warning(f"⚠️  Argos error: {e}")
-        return False
-
-
-def argos_translate_srt(srt_text: str, from_code: str, to_code: str) -> str:
-    import argostranslate.translate
-    langs     = argostranslate.translate.get_installed_languages()
-    from_lang = next((l for l in langs if l.code == from_code), None)
-    to_lang   = next((l for l in langs if l.code == to_code),   None)
-    if not from_lang or not to_lang:
-        return srt_text
-    tr = from_lang.get_translation(to_lang)
-    blocks = re.split(r"\n\n+", srt_text.strip())
-    new_blocks = []
-    for block in blocks:
-        lines = block.strip().split("\n")
-        if len(lines) < 3:
-            continue
-        text = " ".join(lines[2:])
-        new_blocks.append(f"{lines[0]}\n{lines[1]}\n{tr.translate(text)}")
-    return "\n\n".join(new_blocks)
+# (Removed install_argos_pkg and argos_translate_srt as they are replaced by Gemini)
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -248,6 +205,13 @@ with st.sidebar:
         beam_size = st.slider("Beam Size", 1, 10, 5)
 
     st.markdown("---")
+    st.markdown("## 💎 Gemini Translation")
+    gemini_api_key = st.text_input("Gemini API Key", type="password", value=os.environ.get("GEMINI_API_KEY", ""))
+    gemini_model = st.selectbox("Gemini Model", ["gemini-1.5-flash", "gemini-1.5-pro"], index=0)
+    if not gemini_api_key:
+        st.warning("⚠️ Enter your Gemini API key to enable high-quality translation.")
+
+    st.markdown("---")
     st.markdown("## 🌐 Subtitle Language Tracks")
     st.caption("Enable any combination. Each track is independent.")
 
@@ -275,6 +239,15 @@ with st.sidebar:
     if ur_enabled:
         with st.expander("🎨 Style — Urdu", expanded=False):
             ur_cfg = style_panel("ur", {"size": 24, "color": "#80FF90", "mv": 105, "pos_idx": 0})
+
+    st.markdown("---")
+    
+    # ── Arabic (Original) ─────────────────────────────────────────────────────
+    ar_enabled = st.checkbox("🇸🇦 Arabic (Original)", value=False)
+    ar_cfg = None
+    if ar_enabled:
+        with st.expander("🎨 Style — Arabic", expanded=False):
+            ar_cfg = style_panel("ar_orig", {"size": 24, "color": "#FFFFFF", "mv": 140, "pos_idx": 0})
 
     st.markdown("---")
 
@@ -309,6 +282,7 @@ with left_col:
     if en_enabled and en_cfg: active_tracks.append(("🇬🇧 English", en_cfg))
     if hi_enabled and hi_cfg: active_tracks.append(("🇮🇳 Hindi",   hi_cfg))
     if ur_enabled and ur_cfg: active_tracks.append(("🇵🇰 Urdu",    ur_cfg))
+    if ar_enabled and ar_cfg: active_tracks.append(("🇸🇦 Arabic",  ar_cfg))
 
     if not active_tracks:
         st.warning("⚠️  No tracks enabled. Turn on at least one language in the sidebar.")
@@ -339,6 +313,7 @@ with right_col:
         "🇬🇧 English": "This is an example English subtitle.",
         "🇮🇳 Hindi":   "यह एक उदाहरण हिंदी उपशीर्षक है।",
         "🇵🇰 Urdu":    "یہ ایک مثالی اردو سبٹائٹل ہے۔",
+        "🇸🇦 Arabic":  "هذا مثال لترجمة باللغة العربية.",
     }
     for label, cfg in active_tracks:
         sample_text = samples.get(label, "Sample subtitle text.")
@@ -367,8 +342,8 @@ with right_col:
     st.markdown('<div class="section-title">ℹ️ How It Works</div>', unsafe_allow_html=True)
     st.markdown("""
     1. **Upload** your Arabic / Persian video file
-    2. **Whisper AI** transcribes the speech → English SRT (Powered by ZeroGPU A100)
-    3. **Argos Translate** converts to Hindi and/or Urdu (fully offline)  
+    2. **Whisper AI** transcribes the speech to the original language (Arabic/Persian)
+    3. **Gemini AI** translates and adjusts subtitles for English, Hindi, and Urdu tracks  
     4. Each enabled track gets its **own colour, font, position & size**  
     5. All tracks are **burned into** the video simultaneously via FFmpeg  
     6. **Download** the finished video plus individual `.srt` files  
@@ -378,7 +353,7 @@ with right_col:
 st.markdown("---")
 _, btn_col, _ = st.columns([1, 2, 1])
 with btn_col:
-    run = st.button("🚀 Translate & Burn Subtitles", disabled=not active_tracks)
+    run = st.button("🚀 Translate & Burn Subtitles", disabled=not active_tracks or not gemini_api_key)
 
 if not active_tracks and run:
     st.error("Enable at least one subtitle language in the sidebar.")
@@ -395,7 +370,6 @@ if run and active_tracks:
         st.error("⚠️  Please upload a video file first."); st.stop()
 
     # Create a persistent directory for this session's results
-    # We use a subfolder in /tmp that stays around during the session
     results_dir = Path("/tmp/lecture_translator") / st.session_state.session_id
     results_dir.mkdir(parents=True, exist_ok=True)
     
@@ -407,51 +381,51 @@ if run and active_tracks:
     status   = st.empty()
 
     # ── 1. Save uploaded file ─────────────────────────────────────────────
-    # Make sure we read from the start of the file
     video_file.seek(0)
     with open(input_path, "wb") as f:
         f.write(video_file.read())
 
-    # ── 2. Whisper → English SRT ──────────────────────────────────────────
-    progress.progress(15, text="Step 2/5 – Whisper transcription & translation…")
-    status.info("🧠 Whisper is listening… (may take several minutes for long videos)")
+    # ── 2. Whisper → Arabic/Persian SRT (Original) ────────────────────────
+    progress.progress(15, text="Step 2/5 – Whisper transcription…")
+    status.info("🧠 Whisper is transcribing original speech…")
 
     lang_map  = {"Arabic": "ar", "Persian (Farsi)": "fa", "Auto-detect": None}
     lang_flag = lang_map[source_lang]
 
-    # Use cached transcriber for HF performance
     transcriber = get_transcriber(model_size)
     
     try:
-        english_srt = transcriber.transcribe(
+        original_srt = transcriber.transcribe(
             str(input_path),
-            task="translate",
+            task="transcribe",
             beam_size=beam_size,
             language=lang_flag
         )
         
-        if not english_srt:
-            st.error("❌ Whisper produced no output. Make sure the video has audible speech."); st.stop()
+        if not original_srt:
+            st.error("❌ Whisper produced no output."); st.stop()
     except Exception as e:
         st.error(f"❌ Whisper failed: {e}"); st.stop()
 
-    # ── 3. Translate to selected languages ────────────────────────────────
-    progress.progress(40, text="Step 3/5 – Translating languages…")
-    hindi_srt = urdu_srt = None
+    # ── 3. Translation via Gemini ─────────────────────────────────────────
+    progress.progress(40, text="Step 3/5 – Gemini high-quality translation…")
+    status.info("🔄 Translating and adjusting subtitles with Gemini…")
+    
+    translator = GeminiTranslator(api_key=gemini_api_key, model_name=gemini_model)
+    english_srt = hindi_srt = urdu_srt = None
+    from_lang_name = source_lang if source_lang != "Auto-detect" else "Arabic/Persian"
 
-    if hi_enabled and hi_cfg:
-        status.info("🔄 Translating English → Hindi…")
-        if install_argos_pkg("en", "hi", status):
-            hindi_srt = argos_translate_srt(english_srt, "en", "hi")
-        else:
-            st.warning("⚠️  Hindi translation failed — Hindi track skipped.")
+    if en_enabled:
+        status.info("🇬🇧 Translating to English…")
+        english_srt = translator.translate_srt(original_srt, from_lang_name, "English")
 
-    if ur_enabled and ur_cfg:
-        status.info("🔄 Translating English → Urdu…")
-        if install_argos_pkg("en", "ur", status):
-            urdu_srt = argos_translate_srt(english_srt, "en", "ur")
-        else:
-            st.warning("⚠️  Urdu translation failed — Urdu track skipped.")
+    if hi_enabled:
+        status.info("🇮🇳 Translating to Hindi…")
+        hindi_srt = translator.translate_srt(original_srt, from_lang_name, "Hindi")
+
+    if ur_enabled:
+        status.info("🇵🇰 Translating to Urdu…")
+        urdu_srt = translator.translate_srt(original_srt, from_lang_name, "Urdu")
 
     # ── 4. Build multi-track ASS ──────────────────────────────────────────
     progress.progress(65, text="Step 4/5 – Building styled subtitle file…")
@@ -460,7 +434,11 @@ if run and active_tracks:
     styles_cfg   = {}
     track_events = {}
 
-    if en_enabled and en_cfg:
+    if ar_enabled and ar_cfg:
+        styles_cfg["ArOrigStyle"]   = ar_cfg
+        track_events["ArOrigStyle"] = srt_to_events(original_srt)
+
+    if en_enabled and en_cfg and english_srt:
         styles_cfg["EnStyle"]   = en_cfg
         track_events["EnStyle"] = srt_to_events(english_srt)
 
@@ -478,8 +456,13 @@ if run and active_tracks:
     ass_path.write_text(build_ass(styles_cfg, track_events), encoding="utf-8")
 
     # Save individual SRTs
-    en_srt_path = results_dir / "english.srt"
-    en_srt_path.write_text(english_srt, encoding="utf-8")
+    ar_srt_path = results_dir / "arabic_orig.srt"
+    ar_srt_path.write_text(original_srt, encoding="utf-8")
+    
+    en_srt_path = None
+    if english_srt:
+        en_srt_path = results_dir / "english.srt"
+        en_srt_path.write_text(english_srt, encoding="utf-8")
     
     hi_srt_path = None
     if hindi_srt:
@@ -512,7 +495,8 @@ if run and active_tracks:
     st.session_state.results = {
         "output_video_path": str(output_path),
         "ass_path": str(ass_path),
-        "en_srt_path": str(en_srt_path),
+        "ar_srt_path": str(ar_srt_path),
+        "en_srt_path": str(en_srt_path) if en_srt_path else None,
         "hi_srt_path": str(hi_srt_path) if hi_srt_path else None,
         "ur_srt_path": str(ur_srt_path) if ur_srt_path else None,
         "tracks_done": list(track_events.keys())
@@ -549,7 +533,15 @@ if st.session_state.processing_done and st.session_state.results:
                     mime="text/plain", use_container_width=True,
                 )
         
-        if os.path.exists(res['en_srt_path']):
+        if os.path.exists(res['ar_srt_path']):
+            with open(res['ar_srt_path'], "rb") as f:
+                st.download_button(
+                    "📄 Original Arabic/Persian subtitles (.srt)",
+                    data=f, file_name="original.srt",
+                    mime="text/plain", use_container_width=True,
+                )
+
+        if res['en_srt_path'] and os.path.exists(res['en_srt_path']):
             with open(res['en_srt_path'], "rb") as f:
                 st.download_button(
                     "📄 English subtitles (.srt)",
@@ -587,7 +579,7 @@ if st.session_state.processing_done and st.session_state.results:
 st.markdown("---")
 st.markdown(
     '<div style="text-align:center;color:#555;font-size:0.8rem;">'
-    'Powered by OpenAI Whisper · Argos Translate · FFmpeg · Streamlit'
+    'Powered by OpenAI Whisper · Google Gemini · FFmpeg · Streamlit'
     '</div>',
     unsafe_allow_html=True,
 )

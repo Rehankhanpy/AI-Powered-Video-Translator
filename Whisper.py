@@ -35,20 +35,28 @@ class Transcriber:
             
             try:
                 # In ZeroGPU, we want to initialize on CUDA
+                self.logger.info(f"Attempting CUDA load for {self.model_size}...")
                 self.model = WhisperModel(
                     self.model_size, 
                     device=self.device, 
                     compute_type=self.compute_type,
                     download_root=model_dir
                 )
+                self.logger.info("✅ CUDA load successful.")
             except Exception as e:
-                self.logger.warning(f"CUDA load failed: {e}. Falling back to CPU.")
+                error_msg = str(e)
+                if "driver version is insufficient" in error_msg:
+                    self.logger.warning(f"⚠️ CUDA driver version mismatch: {error_msg}. Falling back to CPU.")
+                else:
+                    self.logger.warning(f"⚠️ CUDA load failed: {e}. Falling back to CPU.")
+                
                 self.model = WhisperModel(
                     self.model_size, 
                     device="cpu", 
                     compute_type="float32",
                     download_root=model_dir
                 )
+                self.logger.info("ℹ️ CPU fallback initialized.")
 
     @spaces.GPU
     def transcribe(self, video_path: str, task="translate", beam_size=5, language=None) -> str:

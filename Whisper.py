@@ -29,7 +29,8 @@ class Transcriber:
     def _load_model(self):
         if self.model is None:
             self.logger.info(f"Loading Whisper model: {self.model_size} on {self.device}...")
-            model_dir = os.environ.get("WHISPER_MODEL_DIR", os.path.join("/tmp", "whisper_models"))
+            # Use standard HF Hub cache directory if possible
+            model_dir = os.environ.get("WHISPER_MODEL_DIR", os.path.expanduser("~/.cache/huggingface/hub"))
             os.makedirs(model_dir, exist_ok=True)
             
             try:

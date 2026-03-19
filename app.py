@@ -199,15 +199,15 @@ with st.sidebar:
         model_size = st.selectbox(
             "Whisper Model",
             ["tiny", "base", "small", "medium", "large-v2", "large-v3", "large-v3-turbo"],
-            index=2,
-            help="'small' = best balance for free CPU. 'large-v3' = most accurate.",
+            index=6,
+            help="'large-v3-turbo' = best balance of speed and accuracy. 'large-v3' = most accurate but slower.",
         )
         beam_size = st.slider("Beam Size", 1, 10, 5)
 
     st.markdown("---")
     st.markdown("## 💎 Gemini Translation")
     gemini_api_key = st.text_input("Gemini API Key", type="password", value=os.environ.get("GEMINI_API_KEY", ""))
-    gemini_model = st.selectbox("Gemini Model", ["gemini-1.5-flash", "gemini-1.5-pro"], index=0)
+    gemini_model = st.selectbox("Gemini Model", ["gemini-2.5-flash"], index=0)
     if not gemini_api_key:
         st.warning("⚠️ Enter your Gemini API key to enable high-quality translation.")
 

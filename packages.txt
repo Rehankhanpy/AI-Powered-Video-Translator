@@ -1,4 +1,11 @@
 ffmpeg
+libavcodec-dev
+libavformat-dev
+libavutil-dev
+libswresample-dev
+libswscale-dev
+libavdevice-dev
+libavfilter-dev
 libsndfile1
 fonts-noto
 fonts-noto-core

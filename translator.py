@@ -29,6 +29,7 @@ Your task is to translate the following SRT subtitles from {source_lang} to {tar
    - The text may have name of some book and its author dont translate them into their litreal meaning instead just transliterate it, same goes for the names of books.
    - You may encounter Quranic verses please enclose the verse in double inverted commas and write the refrence for the verse in brackets.
    - Except Quranic verses when the words or sentence are qouted from a book put them in single inverted commas.
+   - DO NOT CHANGE THE ORDER, THE TEXT MUST STAY IN ORDER WITH RESTPECT TO THE INPUT FILE !!!.
 3. **Format**: Return ONLY the translated SRT content. Do not include any explanations, markdown markers like ```srt, or introductory text.
 
 ### SRT Content to Translate:

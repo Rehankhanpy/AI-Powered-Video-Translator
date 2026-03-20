@@ -1,6 +1,6 @@
 streamlit
-faster-whisper==1.0.3
-ctranslate2==4.6.3
+faster-whisper==1.1.1
+ctranslate2==4.7.1
 yt-dlp
 pysubs2
 spaces

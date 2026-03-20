@@ -208,9 +208,9 @@ with st.sidebar:
         with st.expander("Model & Speed", expanded=False):
             model_size = st.selectbox(
                 "Whisper Model",
-                ["tiny", "base", "small", "medium", "large-v2", "large-v3", "large-v3-turbo"],
+                ["tiny", "base", "small", "medium", "large-v1", "large-v2", "large-v3"],
                 index=6,
-                help="'large-v3-turbo' = best balance of speed and accuracy. 'large-v3' = most accurate but slower.",
+                help="'large-v3' = most accurate. Models like 'turbo' require newer drivers.",
             )
             beam_size = st.slider("Beam Size", 1, 10, 5)
 

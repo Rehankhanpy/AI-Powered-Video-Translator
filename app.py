@@ -194,22 +194,36 @@ def style_panel(key: str, defaults: dict) -> dict:
 
 
 with st.sidebar:
-    st.markdown("## ⚙️ Whisper Settings")
-    with st.expander("Model & Speed", expanded=False):
-        model_size = st.selectbox(
-            "Whisper Model",
-            ["tiny", "base", "small", "medium", "large-v2", "large-v3", "large-v3-turbo"],
-            index=6,
-            help="'large-v3-turbo' = best balance of speed and accuracy. 'large-v3' = most accurate but slower.",
-        )
-        beam_size = st.slider("Beam Size", 1, 10, 5)
-
+    st.markdown("## 🚀 Operation Mode")
+    app_mode = st.radio(
+        "Select what you want to do:",
+        ["Auto-Transcribe & Translate", "Burn Existing SRT"],
+        index=0,
+        help="'Auto-Transcribe' uses AI to generate subtitles. 'Burn Existing' uses a file you provide."
+    )
     st.markdown("---")
-    st.markdown("## 💎 Gemini Translation")
-    gemini_api_key = st.text_input("Gemini API Key", type="password", value=os.environ.get("GEMINI_API_KEY", ""))
-    gemini_model = st.selectbox("Gemini Model", ["gemini-2.5-flash"], index=0)
-    if not gemini_api_key:
-        st.warning("⚠️ Enter your Gemini API key to enable high-quality translation.")
+
+    if app_mode == "Auto-Transcribe & Translate":
+        st.markdown("## ⚙️ Whisper Settings")
+        with st.expander("Model & Speed", expanded=False):
+            model_size = st.selectbox(
+                "Whisper Model",
+                ["tiny", "base", "small", "medium", "large-v2", "large-v3", "large-v3-turbo"],
+                index=6,
+                help="'large-v3-turbo' = best balance of speed and accuracy. 'large-v3' = most accurate but slower.",
+            )
+            beam_size = st.slider("Beam Size", 1, 10, 5)
+
+        st.markdown("---")
+        st.markdown("## 💎 Gemini Translation")
+        gemini_api_key = st.text_input("Gemini API Key", type="password", value=os.environ.get("GEMINI_API_KEY", ""))
+        gemini_model = st.selectbox("Gemini Model", ["gemini-2.5-flash"], index=0)
+        if not gemini_api_key:
+            st.warning("⚠️ Enter your Gemini API key to enable high-quality translation.")
+    else:
+        st.info("ℹ️ Whisper and Gemini are disabled in 'Burn Existing' mode.")
+        gemini_api_key = "NOT_NEEDED"
+        gemini_model = None
 
     st.markdown("---")
     st.markdown("## 🌐 Subtitle Language Tracks")
@@ -267,22 +281,40 @@ with left_col:
     )
     st.markdown('<div class="tip-box">💡 <b>Required:</b> Upload an Arabic or Persian lecture (MP4, MKV, AVI, MOV, WebM)</div>', unsafe_allow_html=True)
 
-    st.markdown("---")
-    st.markdown('<div class="section-title">🌍 Source Language</div>', unsafe_allow_html=True)
-    source_lang = st.selectbox(
-        "Language spoken in the video",
-        ["Arabic", "Persian (Farsi)", "Auto-detect"],
-        label_visibility="collapsed",
-    )
+    if app_mode == "Auto-Transcribe & Translate":
+        st.markdown("---")
+        st.markdown('<div class="section-title">🌍 Source Language</div>', unsafe_allow_html=True)
+        source_lang = st.selectbox(
+            "Language spoken in the video",
+            ["Arabic", "Persian (Farsi)", "Auto-detect"],
+            label_visibility="collapsed",
+        )
+    else:
+        st.markdown("---")
+        st.markdown('<div class="section-title">📄 Upload Subtitles (.srt)</div>', unsafe_allow_html=True)
+        uploaded_srt_file = st.file_uploader(
+            "Upload your .srt file",
+            type=["srt"],
+            label_visibility="collapsed",
+        )
+        st.markdown('<div class="tip-box">💡 <b>Required:</b> Upload a .srt file to burn into the video.</div>', unsafe_allow_html=True)
+        source_lang = "Auto-detect" # Not used in Burn mode
 
     st.markdown("---")
     st.markdown('<div class="section-title">🗂️ Active Tracks</div>', unsafe_allow_html=True)
 
     active_tracks = []
-    if en_enabled and en_cfg: active_tracks.append(("🇬🇧 English", en_cfg))
-    if hi_enabled and hi_cfg: active_tracks.append(("🇮🇳 Hindi",   hi_cfg))
-    if ur_enabled and ur_cfg: active_tracks.append(("🇵🇰 Urdu",    ur_cfg))
-    if ar_enabled and ar_cfg: active_tracks.append(("🇸🇦 Arabic",  ar_cfg))
+    if app_mode == "Auto-Transcribe & Translate":
+        if en_enabled and en_cfg: active_tracks.append(("🇬🇧 English", en_cfg))
+        if hi_enabled and hi_cfg: active_tracks.append(("🇮🇳 Hindi",   hi_cfg))
+        if ur_enabled and ur_cfg: active_tracks.append(("🇵🇰 Urdu",    ur_cfg))
+        if ar_enabled and ar_cfg: active_tracks.append(("🇸🇦 Arabic",  ar_cfg))
+    else:
+        # In Burn mode, we use the 'Arabic' style settings for the uploaded SRT
+        if ar_enabled and ar_cfg:
+            active_tracks.append(("📄 Uploaded SRT", ar_cfg))
+        else:
+            st.warning("⚠️ Please enable 'Arabic (Original)' in the sidebar to configure the style for your uploaded SRT.")
 
     if not active_tracks:
         st.warning("⚠️  No tracks enabled. Turn on at least one language in the sidebar.")
@@ -341,19 +373,25 @@ with right_col:
     st.markdown("---")
     st.markdown('<div class="section-title">ℹ️ How It Works</div>', unsafe_allow_html=True)
     st.markdown("""
-    1. **Upload** your Arabic / Persian video file
-    2. **Whisper AI** transcribes the speech to the original language (Arabic/Persian)
-    3. **Gemini AI** translates and adjusts subtitles for English, Hindi, and Urdu tracks  
-    4. Each enabled track gets its **own colour, font, position & size**  
-    5. All tracks are **burned into** the video simultaneously via FFmpeg  
-    6. **Download** the finished video plus individual `.srt` files  
+    1. **Upload** your video file
+    2. **Choose Mode**: Auto-Transcribe for AI-generated subs, or Burn Existing for your own SRT  
+    3. **Configure Styles**: Set colors, fonts, and positions per track  
+    4. **Process**: All tracks are **burned into** the video simultaneously via FFmpeg  
+    5. **Download** the finished video and subtitle files  
     """)
 
 # ── Big translate button ──────────────────────────────────────────────────────
 st.markdown("---")
 _, btn_col, _ = st.columns([1, 2, 1])
 with btn_col:
-    run = st.button("🚀 Translate & Burn Subtitles", disabled=not active_tracks or not gemini_api_key)
+    if app_mode == "Auto-Transcribe & Translate":
+        run_label = "🚀 Transcribe & Burn"
+        can_run = active_tracks and gemini_api_key
+    else:
+        run_label = "🔥 Burn Uploaded SRT"
+        can_run = active_tracks and (uploaded_srt_file is not None)
+    
+    run = st.button(run_label, disabled=not can_run)
 
 if not active_tracks and run:
     st.error("Enable at least one subtitle language in the sidebar.")
@@ -386,46 +424,53 @@ if run and active_tracks:
         f.write(video_file.read())
 
     # ── 2. Whisper → Arabic/Persian SRT (Original) ────────────────────────
-    progress.progress(15, text="Step 2/5 – Whisper transcription…")
-    status.info("🧠 Whisper is transcribing original speech…")
+    if app_mode == "Auto-Transcribe & Translate":
+        progress.progress(15, text="Step 2/5 – Whisper transcription…")
+        status.info("🧠 Whisper is transcribing original speech…")
 
-    lang_map  = {"Arabic": "ar", "Persian (Farsi)": "fa", "Auto-detect": None}
-    lang_flag = lang_map[source_lang]
+        lang_map  = {"Arabic": "ar", "Persian (Farsi)": "fa", "Auto-detect": None}
+        lang_flag = lang_map[source_lang]
 
-    transcriber = get_transcriber(model_size)
-    
-    try:
-        original_srt = transcriber.transcribe(
-            str(input_path),
-            task="transcribe",
-            beam_size=beam_size,
-            language=lang_flag
-        )
+        transcriber = get_transcriber(model_size)
         
-        if not original_srt:
-            st.error("❌ Whisper produced no output."); st.stop()
-    except Exception as e:
-        st.error(f"❌ Whisper failed: {e}"); st.stop()
+        try:
+            original_srt = transcriber.transcribe(
+                str(input_path),
+                task="transcribe",
+                beam_size=beam_size,
+                language=lang_flag
+            )
+            
+            if not original_srt:
+                st.error("❌ Whisper produced no output."); st.stop()
+        except Exception as e:
+            st.error(f"❌ Whisper failed: {e}"); st.stop()
 
-    # ── 3. Translation via Gemini ─────────────────────────────────────────
-    progress.progress(40, text="Step 3/5 – Gemini high-quality translation…")
-    status.info("🔄 Translating and adjusting subtitles with Gemini…")
-    
-    translator = GeminiTranslator(api_key=gemini_api_key, model_name=gemini_model)
-    english_srt = hindi_srt = urdu_srt = None
-    from_lang_name = source_lang if source_lang != "Auto-detect" else "Arabic/Persian"
+        # ── 3. Translation via Gemini ─────────────────────────────────────────
+        progress.progress(40, text="Step 3/5 – Gemini high-quality translation…")
+        status.info("🔄 Translating and adjusting subtitles with Gemini…")
+        
+        translator = GeminiTranslator(api_key=gemini_api_key, model_name=gemini_model)
+        english_srt = hindi_srt = urdu_srt = None
+        from_lang_name = source_lang if source_lang != "Auto-detect" else "Arabic/Persian"
 
-    if en_enabled:
-        status.info("🇬🇧 Translating to English…")
-        english_srt = translator.translate_srt(original_srt, from_lang_name, "English")
+        if en_enabled:
+            status.info("🇬🇧 Translating to English…")
+            english_srt = translator.translate_srt(original_srt, from_lang_name, "English")
 
-    if hi_enabled:
-        status.info("🇮🇳 Translating to Hindi…")
-        hindi_srt = translator.translate_srt(original_srt, from_lang_name, "Hindi")
+        if hi_enabled:
+            status.info("🇮🇳 Translating to Hindi…")
+            hindi_srt = translator.translate_srt(original_srt, from_lang_name, "Hindi")
 
-    if ur_enabled:
-        status.info("🇵🇰 Translating to Urdu…")
-        urdu_srt = translator.translate_srt(original_srt, from_lang_name, "Urdu")
+        if ur_enabled:
+            status.info("🇵🇰 Translating to Urdu…")
+            urdu_srt = translator.translate_srt(original_srt, from_lang_name, "Urdu")
+    else:
+        # Burn mode — Use the uploaded SRT
+        progress.progress(40, text="Step 2/3 – Reading uploaded subtitles…")
+        status.info("📄 Reading your SRT file…")
+        original_srt = uploaded_srt_file.read().decode("utf-8")
+        english_srt = hindi_srt = urdu_srt = None
 
     # ── 4. Build multi-track ASS ──────────────────────────────────────────
     progress.progress(65, text="Step 4/5 – Building styled subtitle file…")
@@ -434,21 +479,26 @@ if run and active_tracks:
     styles_cfg   = {}
     track_events = {}
 
-    if ar_enabled and ar_cfg:
+    if app_mode == "Auto-Transcribe & Translate":
+        if ar_enabled and ar_cfg:
+            styles_cfg["ArOrigStyle"]   = ar_cfg
+            track_events["ArOrigStyle"] = srt_to_events(original_srt)
+
+        if en_enabled and en_cfg and english_srt:
+            styles_cfg["EnStyle"]   = en_cfg
+            track_events["EnStyle"] = srt_to_events(english_srt)
+
+        if hi_enabled and hi_cfg and hindi_srt:
+            styles_cfg["HiStyle"]   = hi_cfg
+            track_events["HiStyle"] = srt_to_events(hindi_srt)
+
+        if ur_enabled and ur_cfg and urdu_srt:
+            styles_cfg["UrStyle"]   = ur_cfg
+            track_events["UrStyle"] = srt_to_events(urdu_srt)
+    else:
+        # Burn mode — Use ArOrigStyle for the uploaded SRT
         styles_cfg["ArOrigStyle"]   = ar_cfg
         track_events["ArOrigStyle"] = srt_to_events(original_srt)
-
-    if en_enabled and en_cfg and english_srt:
-        styles_cfg["EnStyle"]   = en_cfg
-        track_events["EnStyle"] = srt_to_events(english_srt)
-
-    if hi_enabled and hi_cfg and hindi_srt:
-        styles_cfg["HiStyle"]   = hi_cfg
-        track_events["HiStyle"] = srt_to_events(hindi_srt)
-
-    if ur_enabled and ur_cfg and urdu_srt:
-        styles_cfg["UrStyle"]   = ur_cfg
-        track_events["UrStyle"] = srt_to_events(urdu_srt)
 
     if not track_events:
         st.error("❌ No subtitle tracks could be generated."); st.stop()

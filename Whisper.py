@@ -46,7 +46,7 @@ class Transcriber:
             except Exception as e:
                 error_msg = str(e)
                 if "driver version is insufficient" in error_msg:
-                    self.logger.warning(f"⚠️ CUDA driver version mismatch: {error_msg}. Falling back to CPU.")
+                    self.logger.warning(f"⚠️ CUDA driver version mismatch: {error_msg}. Falling back to CPU. (Hint: Try a different ctranslate2 version or check ZeroGPU drivers)")
                 else:
                     self.logger.warning(f"⚠️ CUDA load failed: {e}. Falling back to CPU.")
                 

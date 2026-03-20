@@ -217,7 +217,7 @@ with st.sidebar:
         st.markdown("---")
         st.markdown("## 💎 Gemini Translation")
         gemini_api_key = st.text_input("Gemini API Key", type="password", value=os.environ.get("GEMINI_API_KEY", ""))
-        gemini_model = st.selectbox("Gemini Model", ["gemini-2.5-flash"], index=0)
+        gemini_model = st.selectbox("Gemini Model", ["gemini-3-flash-preview"], index=0)
         if not gemini_api_key:
             st.warning("⚠️ Enter your Gemini API key to enable high-quality translation.")
     else:

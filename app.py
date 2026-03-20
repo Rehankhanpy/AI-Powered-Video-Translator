@@ -156,7 +156,6 @@ def srt_to_events(srt_text: str):
     return events
 
 
-@st.cache_resource
 def get_transcriber(model_size):
     from Whisper import Transcriber
     return Transcriber(model_size=model_size)

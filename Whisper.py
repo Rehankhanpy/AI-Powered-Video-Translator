@@ -54,6 +54,13 @@ class Transcriber:
         
         self.logger.info(f"Starting {task} (GPU) for: {video_path}")
         
+        options = {
+            "task": task,
+            "beam_size": beam_size,
+            "language": language,
+            "fp16": self.device == "cuda"
+        }
+        
         try:
             result = self.model.transcribe(video_path, **options)
         except Exception as e:

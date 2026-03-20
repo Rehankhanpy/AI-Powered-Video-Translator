@@ -1,5 +1,5 @@
 streamlit
-faster-whisper==1.0.3
+faster-whisper==0.10.0
 ctranslate2==3.24.0
 yt-dlp
 pysubs2

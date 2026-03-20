@@ -212,7 +212,7 @@ with st.sidebar:
                 index=6,
                 help="'large-v3' = most accurate. Models like 'turbo' require newer drivers.",
             )
-            beam_size = st.slider("Beam Size", 1, 10, 5)
+            beam_size = st.slider("Beam Size", 1, 10, 1)
 
         st.markdown("---")
         st.markdown("## 💎 Gemini Translation")

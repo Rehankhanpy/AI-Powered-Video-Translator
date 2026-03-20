@@ -54,14 +54,15 @@ class Transcriber:
         
         self.logger.info(f"Starting {task} (GPU) for: {video_path}")
         
-        options = {
-            "task": task,
-            "beam_size": beam_size,
-            "language": language,
-            "fp16": self.device == "cuda"
-        }
-        
-        result = self.model.transcribe(video_path, **options)
+        try:
+            result = self.model.transcribe(video_path, **options)
+        except Exception as e:
+            if "reshape" in str(e) and beam_size > 1:
+                self.logger.warning("⚠️ Reshape error during beam search. Retrying with greedy decoding (beam_size=1)...")
+                options["beam_size"] = 1
+                result = self.model.transcribe(video_path, **options)
+            else:
+                raise e
         
         # openai-whisper returns a dict with 'segments' as a list of dicts
         # pysubs2 expects a list of objects or dicts with start, end, text
